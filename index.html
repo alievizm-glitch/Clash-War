@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Clash Arena Online</title>
+    <!-- Firebase SDK -->
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+    <style>
+        :root {
+            --bg-dark: #0f172a;
+            --panel: #1e293b;
+            --gold: #f59e0b;
+            --elixir: #d946ef;
+            --accent: #10b981;
+            --danger: #ef4444;
+            --text: #f8fafc;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, sans-serif; user-select: none; }
+        body { background: var(--bg-dark); color: var(--text); display: flex; flex-direction: column; min-height: 100vh; }
+
+        /* Giriş Ekranı */
+        #auth-screen {
+            position: fixed; inset: 0; background: var(--bg-dark); z-index: 100;
+            display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px;
+        }
+        .auth-box { background: var(--panel); padding: 25px; border-radius: 16px; width: 100%; max-width: 360px; text-align: center; border: 1px solid #334155; }
+        .auth-box h1 { color: var(--gold); margin-bottom: 10px; font-size: 24px; }
+        .auth-box input { width: 100%; padding: 12px; margin: 15px 0; border-radius: 8px; border: 1px solid #475569; background: #0f172a; color: white; font-size: 16px; }
+        .btn { width: 100%; padding: 12px; border: none; border-radius: 8px; font-weight: bold; font-size: 14px; cursor: pointer; transition: 0.2s; }
+        .btn:active { transform: scale(0.97); }
+        .btn-primary { background: var(--accent); color: #000; }
+        .btn-gold { background: var(--gold); color: #000; }
+        .btn-danger { background: var(--danger); color: #fff; }
+        .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+        /* Üst Kaynak Barı */
+        .top-bar {
+            display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+            padding: 12px; background: var(--panel); border-bottom: 1px solid #334155; position: sticky; top: 0; z-index: 10;
+        }
+        .res-badge {
+            background: #0f172a; padding: 8px; border-radius: 8px; text-align: center; font-weight: bold; font-size: 13px;
+            display: flex; flex-direction: column; border: 1px solid #334155;
+        }
+        .res-gold { color: var(--gold); }
+        .res-elixir { color: var(--elixir); }
+        .res-trophy { color: #38bdf8; }
+
+        /* Köy Haritası (Grid) */
+        .village-container { flex: 1; padding: 15px; display: flex; flex-direction: column; align-items: center; }
+        .village-header { width: 100%; max-width: 450px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+        .grid-map {
+            display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px;
+            width: 100%; max-width: 450px;
+        }
+        .building-card {
+            background: var(--panel); border: 2px solid #334155; border-radius: 14px; padding: 14px;
+            display: flex; flex-direction: column; align-items: center; text-align: center; position: relative;
+        }
+        .building-card.upgrading { border-color: var(--gold); }
+        .b-icon { font-size: 36px; margin-bottom: 6px; }
+        .b-title { font-weight: bold; font-size: 15px; }
+        .b-lvl { font-size: 12px; color: #94a3b8; margin-bottom: 4px; }
+        .b-rate { font-size: 11px; color: var(--accent); margin-bottom: 8px; min-height: 15px; }
+        .timer-badge { background: var(--gold); color: #000; font-size: 11px; font-weight: bold; padding: 6px 10px; border-radius: 12px; width: 100%; }
+
+        /* Alt Menü & Modal */
+        .bottom-nav {
+            display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+            padding: 12px; background: var(--panel); border-top: 1px solid #334155; position: sticky; bottom: 0;
+        }
+        .modal {
+            display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.85); z-index: 50;
+            align-items: center; justify-content: center; padding: 16px;
+        }
+        .modal-content {
+            background: var(--panel); width: 100%; max-width: 400px; border-radius: 16px; padding: 20px; border: 1px solid #475569;
+            max-height: 80vh; overflow-y: auto;
+        }
+        .enemy-item {
+            background: #0f172a; padding: 12px; border-radius: 10px; margin-bottom: 10px;
+            display: flex; justify-content: space-between; align-items: center; border: 1px solid #334155;
+        }
+        .toast {
+            position: fixed; top: 75px; left: 50%; transform: translateX(-50%);
+            background: #334155; color: #fff; padding: 10px 18px; border-radius: 20px; font-size: 13px;
+            display: none; z-index: 200; box-shadow: 0 4px 12px rgba(0,0,0,0.5); border: 1px solid #475569;
+            white-space: nowrap;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="toast" class="toast"></div>
+
+    <!-- Giriş Ekranı -->
+    <div id="auth-screen">
+        <div class="auth-box">
+            <h1>⚔️ CLASH ARENA</h1>
+            <p style="font-size: 13px; color: #94a3b8;">Köyünü kur, ordunu eğit ve gerçek oyunculara saldır!</p>
+            <input type="text" id="username-input" placeholder="Komutan Adın (Örn: Maqa)" maxlength="15">
+            <button class="btn btn-primary" id="login-btn" onclick="loginPlayer()">KÖYE GİRİŞ YAP</button>
+        </div>
+    </div>
+
+    <!-- Üst Bilgi Paneli -->
+    <div class="top-bar">
+        <div class="res-badge res-gold"><span>🪙 ALTIN</span><span id="ui-gold">0</span></div>
+        <div class="res-badge res-elixir"><span>💧 İKSİR</span><span id="ui-elixir">0</span></div>
+        <div class="res-badge res-trophy"><span>🏆 KUPA</span><span id="ui-trophies">0</span></div>
+    </div>
+
+    <!-- Ana Köy Alanı -->
+    <div class="village-container">
+        <div class="village-header">
+            <span id="ui-player-name" style="font-weight: bold; color: #cbd5e1;">Köy Yükleniyor...</span>
+            <div style="display:flex; gap:8px; align-items:center;">
+                <span id="ui-army-count" style="font-size: 12px; color: var(--accent); font-weight:bold;">⚔️ Ordu: 0</span>
+                <button onclick="logoutPlayer()" style="background:#334155; color:#94a3b8; border:none; padding:4px 8px; border-radius:6px; font-size:11px; cursor:pointer;">Çıkış</button>
+            </div>
+        </div>
+        <div class="grid-map" id="buildings-grid"></div>
+    </div>
+
+    <!-- Alt Aksiyon Butonları -->
+    <div class="bottom-nav">
+        <button class="btn btn-gold" onclick="openModal('army-modal')">⚔️ Ordu Eğit</button>
+        <button class="btn btn-danger" onclick="openRaidModal()">🔥 Saldır (PvP)</button>
+        <button class="btn" style="background:#334155; color:white;" onclick="openLeaderboard()">🏆 Liderlik</button>
+    </div>
+
+    <!-- Ordu Eğitim Modalı -->
+    <div id="army-modal" class="modal">
+        <div class="modal-content">
+            <h3 style="margin-bottom: 8px;">⛺ Kışla - Asker Eğitimi</h3>
+            <p style="font-size: 12px; color: #94a3b8; margin-bottom: 15px;">Mevcut Ordun: <strong id="modal-army-detail" style="color:white;">0 Barbar, 0 Okçu</strong></p>
+            
+            <div class="enemy-item">
+                <div>
+                    <strong>🗡️ Barbar (Güç: 10)</strong><br>
+                    <small style="color: var(--elixir);">Maliyet: 50 İksir</small>
+                </div>
+                <button class="btn btn-primary" style="width: auto; padding: 8px 14px;" onclick="trainTroop('barbarian', 50)">+1 Eğit</button>
+            </div>
+
+            <div class="enemy-item">
+                <div>
+                    <strong>🏹 Okçu (Güç: 18)</strong><br>
+                    <small style="color: var(--elixir);">Maliyet: 100 İksir</small>
+                </div>
+                <button class="btn btn-primary" style="width: auto; padding: 8px 14px;" onclick="trainTroop('archer', 100)">+1 Eğit</button>
+            </div>
+
+            <button class="btn" style="background:#475569; color:white; margin-top:10px;" onclick="closeModals()">Kapat</button>
+        </div>
+    </div>
+
+    <!-- Saldırı (PvP) Modalı -->
+    <div id="raid-modal" class="modal">
+        <div class="modal-content">
+            <h3 style="margin-bottom: 12px;">🔥 Rakip Köyler</h3>
+            <div id="enemy-list">Yükleniyor...</div>
+            <button class="btn" style="background:#475569; color:white; margin-top:10px;" onclick="closeModals()">Vazgeç</button>
+        </div>
+    </div>
+
+    <!-- Liderlik Tablosu Modalı -->
+    <div id="leader-modal" class="modal">
+        <div class="modal-content">
+            <h3 style="margin-bottom: 12px;">🏆 En İyi Komutanlar</h3>
+            <div id="leader-list">Yükleniyor...</div>
+            <button class="btn" style="background:#475569; color:white; margin-top:10px;" onclick="closeModals()">Kapat</button>
+        </div>
+    </div>
+
+    <script>
+        // Firebase Bağlantı Ayarları
+        const firebaseConfig = {
+            apiKey: "AIzaSyA-jCHqqgDUWAvN06BnUiEvLq4lMuLqLuI",
+            authDomain: "clash-online-3505c.firebaseapp.com",
+            databaseURL: "https://clash-online-3505c-default-rtdb.firebaseio.com",
+            projectId: "clash-online-3505c",
+            storageBucket: "clash-online-3505c.firebasestorage.app",
+            messagingSenderId: "837819363580",
+            appId: "1:837819363580:web:5186e285c6beba7be52779",
+            measurementId: "G-4ZPD18KND0"
+        };
+
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.database();
+
+        let currentPlayerId = localStorage.getItem('clash_player_id') || null;
+        let playerData = null;
+        let syncStarted = false;
+
+        // Bina Tanımları ve Sabitler
+        const BUILDING_META = {
+            townhall: { name: "Belediye Binası", icon: "🏰", res: "gold", baseCost: 500, baseTime: 15, desc: "Köyün merkezi" },
+            goldmine: { name: "Altın Madeni", icon: "⛏️", res: "elixir", baseCost: 200, baseTime: 10, desc: "Altın üretir" },
+            elixircollector: { name: "İksir Toplayıcı", icon: "⚗️", res: "gold", baseCost: 200, baseTime: 10, desc: "İksir üretir" },
+            barracks: { name: "Kışla", icon: "⛺", res: "elixir", baseCost: 300, baseTime: 12, desc: "Ordu kapasitesi" },
+            cannon: { name: "Savunma Topu", icon: "💣", res: "gold", baseCost: 400, baseTime: 15, desc: "Köy savunması" }
+        };
+
+        function showToast(msg) {
+            const t = document.getElementById('toast');
+            t.innerText = msg;
+            t.style.display = 'block';
+            setTimeout(() => t.style.display = 'none', 2800);
+        }
+
+        // Sayfa açıldığında kayıtlı oturum varsa otomatik bağlan
+        window.onload = () => {
+            if (currentPlayerId) {
+                document.getElementById('auth-screen').style.display = 'none';
+                startSync();
+            }
+        };
+
+        function logoutPlayer() {
+            localStorage.removeItem('clash_player_id');
+            location.reload();
+        }
+
+        // Giriş ve Hesap Oluşturma
+        async function loginPlayer(savedName = null) {
+            const nameInput = savedName || document.getElementById('username-input').value.trim();
+            if (!nameInput) return showToast("Lütfen bir komutan adı gir!");
+
+            const btn = document.getElementById('login-btn');
+            if (btn) btn.disabled = true;
+
+            currentPlayerId = nameInput.toLowerCase().replace(/[^a-z0-9]/g, '_');
+            localStorage.setItem('clash_player_id', currentPlayerId);
+
+            try {
+                const playerRef = db.ref('players/' + currentPlayerId);
+                const snapshot = await playerRef.once('value');
+
+                if (!snapshot.exists()) {
+                    const initialData = {
+                        username: nameInput,
+                        trophies: 1000,
+                        gold: 1500,
+                        elixir: 1500,
+                        lastUpdated: Date.now(),
+                        buildings: {
+                            townhall: { level: 1, upgradeEnd: 0 },
+                            goldmine: { level: 1, upgradeEnd: 0 },
+                            elixircollector: { level: 1, upgradeEnd: 0 },
+                            barracks: { level: 1, upgradeEnd: 0 },
+                            cannon: { level: 1, upgradeEnd: 0 }
+                        },
+                        army: { barbarian: 5, archer: 2 }
+                    };
+                    await playerRef.set(initialData);
+                }
+
+                document.getElementById('auth-screen').style.display = 'none';
+                startSync();
+            } catch (err) {
+                showToast("Bağlantı hatası! Firebase Rules kontrol et.");
+                if (btn) btn.disabled = false;
+            }
+        }
+
+        // Gerçek Zamanlı Senkronizasyon ve Çevrimdışı Üretim Hesabı
+        function startSync() {
+            if (syncStarted) return;
+            syncStarted = true;
+
+            const playerRef = db.ref('players/' + currentPlayerId);
+
+            playerRef.on('value', (snap) => {
+                if (!snap.exists()) {
+                    localStorage.removeItem('clash_player_id');
+                    location.reload();
+                    return;
+                }
+                playerData = snap.val();
+
+                // Çevrimdışı geçen süreyi hesapla
+                const now = Date.now();
+                const elapsedSec = Math.floor((now - playerData.lastUpdated) / 1000);
+
+                if (elapsedSec >= 3) {
+                    const goldRate = playerData.buildings.goldmine.level * 4;
+                    const elixirRate = playerData.buildings.elixircollector.level * 4;
+
+                    const earnedGold = elapsedSec * goldRate;
+                    const earnedElixir = elapsedSec * elixirRate;
+
+                    playerRef.update({
+                        gold: playerData.gold + earnedGold,
+                        elixir: playerData.elixir + earnedElixir,
+                        lastUpdated: now
+                    });
+                    return;
+                }
+
+                renderUI();
+            });
+
+            setInterval(checkTimers, 1000);
+        }
+
+        function checkTimers() {
+            if (!playerData) return;
+            const now = Date.now();
+            let updates = {};
+            let upgraded = false;
+
+            for (const [key, b] of Object.entries(playerData.buildings)) {
+                if (b.upgradeEnd > 0 && now >= b.upgradeEnd) {
+                    updates[`buildings/${key}/level`] = b.level + 1;
+                    updates[`buildings/${key}/upgradeEnd`] = 0;
+                    upgraded = true;
+                    showToast(`🎉 ${BUILDING_META[key].name} Seviye ${b.level + 1} oldu!`);
+                }
+            }
+
+            // Pasif üretim tick (her 5 saniyede bir DB güncelle)
+            if (now - playerData.lastUpdated >= 5000) {
+                updates['gold'] = playerData.gold + (playerData.buildings.goldmine.level * 20);
+                updates['elixir'] = playerData.elixir + (playerData.buildings.elixircollector.level * 20);
+                updates['lastUpdated'] = now;
+                upgraded = true;
+            }
+
+            if (upgraded) {
+                db.ref('players/' + currentPlayerId).update(updates);
+            } else {
+                renderUI();
+            }
+        }
+
+        function renderUI() {
+            if (!playerData) return;
+            document.getElementById('ui-gold').innerText = Math.floor(playerData.gold);
+            document.getElementById('ui-elixir').innerText = Math.floor(playerData.elixir);
+            document.getElementById('ui-trophies').innerText = playerData.trophies;
+            document.getElementById('ui-player-name').innerText = `👑 ${playerData.username} (BB ${playerData.buildings.townhall.level})`;
+
+            const barbs = playerData.army?.barbarian || 0;
+            const archers = playerData.army?.archer || 0;
+            const totalArmy = barbs + archers;
+            const maxCap = playerData.buildings.barracks.level * 15;
+            
+            document.getElementById('ui-army-count').innerText = `⚔️ Ordu: ${totalArmy}/${maxCap}`;
+            const detailEl = document.getElementById('modal-army-detail');
+            if (detailEl) detailEl.innerText = `${barbs} Barbar, ${archers} Okçu`;
+
+            const grid = document.getElementById('buildings-grid');
+            grid.innerHTML = '';
+            const now = Date.now();
+
+            for (const [key, meta] of Object.entries(BUILDING_META)) {
+                const b = playerData.buildings[key];
+                const isUpgrading = b.upgradeEnd > now;
+                const cost = b.level * meta.baseCost;
+                const resIcon = meta.res === 'gold' ? '🪙' : '💧';
+
+                let subInfo = meta.desc;
+                if (key === 'goldmine') subInfo = `+${b.level * 4} Altın/sn`;
+                if (key === 'elixircollector') subInfo = `+${b.level * 4} İksir/sn`;
+                if (key === 'cannon') subInfo = `Savunma: ${b.level * 65}`;
+
+                let actionHTML = '';
+                if (isUpgrading) {
+                    const secLeft = Math.ceil((b.upgradeEnd - now) / 1000);
+                    actionHTML = `<div class="timer-badge">⏳ ${secLeft} sn kaldı</div>`;
+                } else {
+                    actionHTML = `<button class="btn btn-primary" style="padding: 8px; font-size: 12px;" onclick="upgradeBuilding('${key}')">Yükselt (${cost} ${resIcon})</button>`;
+                }
+
+                grid.innerHTML += `
+                    <div class="building-card ${isUpgrading ? 'upgrading' : ''}">
+                        <div class="b-icon">${meta.icon}</div>
+                        <div class="b-title">${meta.name}</div>
+                        <div class="b-lvl">Seviye ${b.level}</div>
+                        <div class="b-rate">${subInfo}</div>
+                        ${actionHTML}
+                    </div>
+                `;
+            }
+        }
+
+        // Bina Yükseltme İşlemi
+        function upgradeBuilding(key) {
+            const b = playerData.buildings[key];
+            const meta = BUILDING_META[key];
+            const cost = b.level * meta.baseCost;
+            const durationMs = b.level * meta.baseTime * 1000;
+
+            if (key !== 'townhall' && b.level >= playerData.buildings.townhall.level) {
+                return showToast("⚠️ Önce Belediye Binasını yükseltmelisin!");
+            }
+
+            if (playerData[meta.res] < cost) {
+                return showToast(`❌ Yetersiz ${meta.res === 'gold' ? 'Altın' : 'İksir'}!`);
+            }
+
+            const updates = {};
+            updates[meta.res] = playerData[meta.res] - cost;
+            updates[`buildings/${key}/upgradeEnd`] = Date.now() + durationMs;
+
+            db.ref('players/' + currentPlayerId).update(updates);
+            showToast(`🔨 ${meta.name} yükseltmesi başladı!`);
+        }
+
+        // Asker Eğitme
+        function trainTroop(type, cost) {
+            const totalArmy = (playerData.army?.barbarian || 0) + (playerData.army?.archer || 0);
+            const maxCap = playerData.buildings.barracks.level * 15;
+
+            if (totalArmy >= maxCap) return showToast("⚠️ Ordu kampı dolu! Kışlayı yükselt.");
+            if (playerData.elixir < cost) return showToast("❌ Yetersiz İksir!");
+
+            const currentCount = playerData.army?.[type] || 0;
+            const updates = {
+                elixir: playerData.elixir - cost
+            };
+            updates[`army/${type}`] = currentCount + 1;
+
+            db.ref('players/' + currentPlayerId).update(updates);
+            showToast(`⚔️ +1 ${type === 'barbarian' ? 'Barbar' : 'Okçu'} orduya katıldı!`);
+        }
+
+        // PvP Saldırı Listesini Aç
+        async function openRaidModal() {
+            openModal('raid-modal');
+            const listDiv = document.getElementById('enemy-list');
+            listDiv.innerHTML = 'Rakipler aranıyor...';
+
+            const snap = await db.ref('players').limitToFirst(20).once('value');
+            listDiv.innerHTML = '';
+
+            snap.forEach(child => {
+                if (child.key === currentPlayerId) return;
+                const enemy = child.val();
+                const lootGold = Math.floor(enemy.gold * 0.25);
+                const lootElixir = Math.floor(enemy.elixir * 0.25);
+
+                listDiv.innerHTML += `
+                    <div class="enemy-item">
+                        <div>
+                            <strong>🏰 ${enemy.username}</strong> (BB ${enemy.buildings.townhall.level})<br>
+                            <small style="color: #94a3b8;">🏆 ${enemy.trophies} | Ganimet: 🪙${lootGold} 💧${lootElixir}</small>
+                        </div>
+                        <button class="btn btn-danger" style="width:auto; padding:8px 12px;" onclick="attackPlayer('${child.key}')">Saldır</button>
+                    </div>
+                `;
+            });
+
+            if (listDiv.innerHTML === '') {
+                listDiv.innerHTML = '<p style="font-size:13px; color:#94a3b8;">Henüz başka oyuncu yok. Arkadaşını davet et veya yeni bir isimle giriş yapıp test et!</p>';
+            }
+        }
+
+        // Savaş Simülasyonu
+        async function attackPlayer(enemyId) {
+            const barbs = playerData.army?.barbarian || 0;
+            const archers = playerData.army?.archer || 0;
+            const attackPower = (barbs * 10) + (archers * 18);
+
+            if (attackPower === 0) return showToast("⚠️ Saldırmak için önce asker eğitmelisin!");
+
+            const enemyRef = db.ref('players/' + enemyId);
+            const snap = await enemyRef.once('value');
+            const enemy = snap.val();
+
+            const defensePower = (enemy.buildings.cannon.level * 65) + (enemy.buildings.townhall.level * 40);
+
+            await db.ref('players/' + currentPlayerId + '/army').set({ barbarian: 0, archer: 0 });
+            closeModals();
+
+            if (attackPower >= defensePower) {
+                const stolenGold = Math.floor(enemy.gold * 0.25);
+                const stolenElixir = Math.floor(enemy.elixir * 0.25);
+
+                await db.ref('players/' + currentPlayerId).update({
+                    gold: playerData.gold + stolenGold,
+                    elixir: playerData.elixir + stolenElixir,
+                    trophies: playerData.trophies + 25
+                });
+
+                await enemyRef.update({
+                    gold: Math.max(0, enemy.gold - stolenGold),
+                    elixir: Math.max(0, enemy.elixir - stolenElixir),
+                    trophies: Math.max(0, enemy.trophies - 15)
+                });
+
+                alert(`🏆 ZAFER!\n${enemy.username} köyünü yağmaladın!\nKazanılan: +${stolenGold} Altın, +${stolenElixir} İksir, +25 Kupa`);
+            } else {
+                await db.ref('players/' + currentPlayerId).update({
+                    trophies: Math.max(0, playerData.trophies - 10)
+                });
+                alert(`💀 YENİLGİ!\n${enemy.username} savunması (Güç: ${defensePower}) ordunu (Güç: ${attackPower}) durdurdu! -10 Kupa`);
+            }
+        }
+
+        // Liderlik Tablosu
+        async function openLeaderboard() {
+            openModal('leader-modal');
+            const listDiv = document.getElementById('leader-list');
+            listDiv.innerHTML = 'Yükleniyor...';
+
+            const snap = await db.ref('players').orderByChild('trophies').limitToLast(10).once('value');
+            const players = [];
+            snap.forEach(c => players.push(c.val()));
+            players.reverse();
+
+            listDiv.innerHTML = players.map((p, i) => `
+                <div class="enemy-item">
+                    <span><strong>#${i + 1} ${p.username}</strong> (BB ${p.buildings.townhall.level})</span>
+                    <span style="color: #38bdf8; font-weight: bold;">🏆 ${p.trophies}</span>
+                </div>
+            `).join('');
+        }
+
+        function openModal(id) { document.getElementById(id).style.display = 'flex'; }
+        function closeModals() { document.querySelectorAll('.modal').forEach(m => m.style.display = 'none'); }
+    </script>
+</body>
+</html>
